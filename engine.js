@@ -6,7 +6,20 @@
  */
 
 export const CATEGORIES = ['meal', 'gas', 'emergency', 'other'];
-export const SPLIT_TARGETS = ['gf', 'me', 'both'];
+
+export const PERSON_PALETTE = [
+  '#ec4899', // pink
+  '#3b82f6', // blue
+  '#f59e0b', // amber
+  '#8b5cf6', // violet
+  '#06b6d4', // cyan
+  '#f43f5e', // rose
+];
+
+export const DEFAULT_PEOPLE = [
+  { id: 'gf', name: 'GF', color: '#ec4899' },
+  { id: 'me', name: 'Me', color: '#3b82f6' },
+];
 
 /**
  * Formats a Date object as local YYYY-MM-DD without UTC timezone drift.
@@ -63,14 +76,23 @@ export function formatMoney(value, currency = '$') {
   return `${sign}${currency}${abs.toFixed(2)}`;
 }
 
+export function getSharedLabel(peopleCount) {
+  return peopleCount <= 2 ? 'Both' : 'All';
+}
+
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /**
  * Parses natural note input like:
  *   "1.5 meal"
  *   "dinner 3.50"
  *   "+10 secret"
  *   "15 emergency medicine"
+ *   "4 alex lunch" (matches any custom person name!)
  */
-export function parseQuickInput(rawText) {
+export function parseQuickInput(rawText, people = DEFAULT_PEOPLE) {
   const text = String(rawText ?? '').trim();
   if (!text) return null;
 
@@ -99,12 +121,23 @@ export function parseQuickInput(rawText) {
   }
 
   let who = null;
-  if (/\b(gf|her|girlfriend)\b/.test(lower)) {
-    who = 'gf';
-  } else if (/\b(me|my|myself)\b/.test(lower)) {
-    who = 'me';
-  } else if (/\b(both|us|we|shared)\b/.test(lower)) {
-    who = 'both';
+  for (const person of people) {
+    const pName = String(person.name || '').trim();
+    if (!pName) continue;
+    const re = new RegExp(`\\b${escapeRegExp(pName.toLowerCase())}\\b`);
+    if (re.test(lower)) {
+      who = person.id;
+      break;
+    }
+  }
+  if (!who) {
+    if (/\b(gf|her|girlfriend)\b/.test(lower) && people.some((p) => p.id === 'gf')) {
+      who = 'gf';
+    } else if (/\b(me|my|myself)\b/.test(lower) && people.some((p) => p.id === 'me')) {
+      who = 'me';
+    } else if (/\b(both|all|us|we|shared|everyone)\b/.test(lower)) {
+      who = 'both';
+    }
   }
 
   return {
@@ -119,7 +152,7 @@ export function parseQuickInput(rawText) {
 export function createDefaultState(todayKey = toLocalDateKey()) {
   const totalDays = 30;
   return {
-    version: 1,
+    version: 2,
     currency: '$',
     cycle: {
       startDate: todayKey,
@@ -128,7 +161,9 @@ export function createDefaultState(todayKey = toLocalDateKey()) {
     },
     settings: {
       overspendMode: 'smooth', // 'smooth' | 'strict'
-      gfMealFloor: 3, // minimum daily protected meal floor for GF
+      gfMealFloor: 3, // daily protected meal floor amount
+      protectedPersonId: 'gf', // which person's daily meals are protected
+      people: structuredClone(DEFAULT_PEOPLE),
       defaultWho: 'gf',
       landscapeMood: 'auto', // 'auto' | 'on-track' | 'approaching' | 'low-balance' | 'overspending' | 'night'
     },
@@ -145,6 +180,27 @@ export function createDefaultState(todayKey = toLocalDateKey()) {
   };
 }
 
+function normalizePeople(rawPeople) {
+  if (!Array.isArray(rawPeople) || rawPeople.length === 0) {
+    return structuredClone(DEFAULT_PEOPLE);
+  }
+  const seenIds = new Set();
+  const list = [];
+  for (let i = 0; i < rawPeople.length && list.length < 6; i++) {
+    const p = rawPeople[i];
+    if (!p || typeof p !== 'object') continue;
+    const rawId = String(p.id || `p-${i}`).trim();
+    if (!rawId || rawId === 'both' || seenIds.has(rawId)) continue;
+    seenIds.add(rawId);
+    const name = String(p.name || `Person ${list.length + 1}`).trim().slice(0, 18) || `Person ${list.length + 1}`;
+    const color = typeof p.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(p.color)
+      ? p.color
+      : PERSON_PALETTE[list.length % PERSON_PALETTE.length];
+    list.push({ id: rawId, name, color });
+  }
+  return list.length > 0 ? list : structuredClone(DEFAULT_PEOPLE);
+}
+
 /**
  * Ensures imported or persisted state has all required fields and valid values.
  */
@@ -156,8 +212,17 @@ export function normalizeState(raw, todayKey = toLocalDateKey()) {
   const rawPayday = typeof raw.cycle?.paydayDate === 'string' ? raw.cycle.paydayDate : fallback.cycle.paydayDate;
   const paydayDate = diffDaysKeys(startDate, rawPayday) >= 1 ? rawPayday : addDaysToKey(startDate, 1);
 
+  const people = normalizePeople(raw.settings?.people);
+  const validWhoIds = new Set([...people.map((p) => p.id), 'both']);
+
+  const rawDefaultWho = String(raw.settings?.defaultWho || '');
+  const defaultWho = validWhoIds.has(rawDefaultWho) ? rawDefaultWho : people[0].id;
+
+  const rawProtected = String(raw.settings?.protectedPersonId || '');
+  const protectedPersonId = people.some((p) => p.id === rawProtected) ? rawProtected : people[0].id;
+
   return {
-    version: 1,
+    version: 2,
     currency: typeof raw.currency === 'string' && raw.currency.length <= 3 ? raw.currency : '$',
     cycle: {
       startDate,
@@ -167,7 +232,9 @@ export function normalizeState(raw, todayKey = toLocalDateKey()) {
     settings: {
       overspendMode: raw.settings?.overspendMode === 'strict' ? 'strict' : 'smooth',
       gfMealFloor: Math.max(0, roundMoney(raw.settings?.gfMealFloor ?? fallback.settings.gfMealFloor)),
-      defaultWho: SPLIT_TARGETS.includes(raw.settings?.defaultWho) ? raw.settings.defaultWho : 'gf',
+      protectedPersonId,
+      people,
+      defaultWho,
       landscapeMood: ['auto', 'on-track', 'approaching', 'low-balance', 'overspending', 'night'].includes(raw.settings?.landscapeMood)
         ? raw.settings.landscapeMood
         : 'auto',
@@ -200,7 +267,7 @@ export function normalizeState(raw, todayKey = toLocalDateKey()) {
           amount: Math.max(0, roundMoney(exp.amount || 0)),
           note: String(exp.note || 'Expense').slice(0, 60),
           category: CATEGORIES.includes(exp.category) ? exp.category : 'other',
-          who: SPLIT_TARGETS.includes(exp.who) ? exp.who : 'both',
+          who: typeof exp.who === 'string' && exp.who.trim() ? exp.who.trim() : 'both',
           fromVault: Boolean(exp.fromVault),
           createdAt: Number(exp.createdAt || Date.now()),
         }))
@@ -218,10 +285,14 @@ export function normalizeState(raw, todayKey = toLocalDateKey()) {
 }
 
 /**
- * Computes full adaptive daily, weekly, bill, and split metrics for `todayKey`.
+ * Computes full adaptive daily, weekly, bill, and dynamic multi-person split metrics.
  */
 export function computeBudgetSnapshot(state, todayKey = toLocalDateKey()) {
   const { cycle, settings, bills, incomes, expenses, vaultBalance, sweeps = [] } = state;
+  const people = Array.isArray(settings.people) && settings.people.length > 0
+    ? settings.people
+    : DEFAULT_PEOPLE;
+
   const totalDays = Math.max(1, diffDaysKeys(cycle.startDate, cycle.paydayDate));
   const rawDaysLeft = diffDaysKeys(todayKey, cycle.paydayDate);
   const cycleEnded = rawDaysLeft <= 0;
@@ -255,14 +326,12 @@ export function computeBudgetSnapshot(state, todayKey = toLocalDateKey()) {
     sweeps.filter((sw) => sw.date === todayKey).reduce((s, sw) => s + sw.amount, 0),
   );
 
-  // Current physical cash in hand
   const cashInHand = roundMoney(
     cycle.startingCash + dailyIncomesUpToToday - paidBillsTotal - cashSpentAll - sweptAll,
   );
   const unreservedCashNow = roundMoney(cashInHand - unpaidBillsTotal);
   const shortfall = unreservedCashNow < 0 ? roundMoney(Math.abs(unreservedCashNow)) : 0;
 
-  // Group cash outflows (cash expenses + vault sweeps) and daily incomes by date
   const expensesByDate = Object.create(null);
   for (const exp of cashExpenses) {
     const key = exp.date < cycle.startDate ? cycle.startDate : exp.date;
@@ -279,8 +348,6 @@ export function computeBudgetSnapshot(state, todayKey = toLocalDateKey()) {
     incomesByDate[key] = roundMoney((incomesByDate[key] || 0) + inc.amount);
   }
 
-  // Simulate day-by-day from cycle.startDate up to todayKey
-  // Pool starts with startingCash minus all reserved/paid bills so bill payments never distort daily allowance
   let simPool = roundMoney(cycle.startingCash - allBillsTotal);
   let strictDebt = 0;
 
@@ -288,7 +355,6 @@ export function computeBudgetSnapshot(state, todayKey = toLocalDateKey()) {
 
   let todayTarget = 0;
   let todayPace = 0;
-  let spentTodayInSim = 0;
 
   for (let i = 0; i <= simEndIndex; i++) {
     const dayKey = addDaysToKey(cycle.startDate, i);
@@ -311,10 +377,8 @@ export function computeBudgetSnapshot(state, todayKey = toLocalDateKey()) {
     if (dayKey === todayKey || i === simEndIndex) {
       todayPace = pace;
       todayTarget = allowance;
-      spentTodayInSim = spentOnDay;
     }
 
-    // Advance pool & debt after this day's spending
     simPool = roundMoney(simPool - spentOnDay);
     if (settings.overspendMode === 'strict') {
       const totalUsedAgainstPace = roundMoney(spentOnDay + strictDebt);
@@ -329,7 +393,6 @@ export function computeBudgetSnapshot(state, todayKey = toLocalDateKey()) {
   const overToday = remainingToday < 0 ? roundMoney(Math.abs(remainingToday)) : 0;
   const sweepableToday = roundMoney(Math.max(0, Math.min(remainingToday, unreservedCashNow)));
 
-  // Projected tomorrow daily limit
   let tomorrowLimit = 0;
   if (daysRemainingAfterToday > 0) {
     if (settings.overspendMode === 'strict') {
@@ -341,24 +404,46 @@ export function computeBudgetSnapshot(state, todayKey = toLocalDateKey()) {
     }
   }
 
-  // Protected GF Daily Meal Floor calculation
-  const gfMealSpentToday = roundMoney(
+  // Protected daily meal floor for selected person
+  const protectedPerson = people.find((p) => p.id === settings.protectedPersonId) || people[0];
+  const protectedSpentToday = roundMoney(
     expenses
-      .filter((e) => e.date === todayKey && e.who === 'gf' && e.category === 'meal')
+      .filter((e) => e.date === todayKey && e.who === protectedPerson.id && e.category === 'meal')
       .reduce((s, e) => s + e.amount, 0),
   );
-  const gfFloorTodayRemaining = roundMoney(Math.max(0, settings.gfMealFloor - gfMealSpentToday));
-  const gfFloorFuture = roundMoney(settings.gfMealFloor * daysRemainingAfterToday);
-  const protectedGfFoodRemaining = roundMoney(gfFloorTodayRemaining + gfFloorFuture);
+  const floorTodayRemaining = roundMoney(Math.max(0, settings.gfMealFloor - protectedSpentToday));
+  const floorFuture = roundMoney(settings.gfMealFloor * daysRemainingAfterToday);
+  const protectedGfFoodRemaining = roundMoney(floorTodayRemaining + floorFuture);
   const trueExtraMoney = roundMoney(Math.max(0, unreservedCashNow - protectedGfFoodRemaining));
 
-  // Me vs GF vs Both totals for this cycle
-  const splitTotals = { gf: 0, me: 0, both: 0 };
+  // Dynamic multi-person split totals
+  const splitMap = new Map();
+  for (const p of people) {
+    splitMap.set(p.id, { id: p.id, name: p.name, color: p.color, amount: 0 });
+  }
+  if (people.length >= 2) {
+    splitMap.set('both', { id: 'both', name: getSharedLabel(people.length), color: '#10b981', amount: 0 });
+  }
+
   let totalAllExpenses = 0;
   for (const exp of expenses) {
-    splitTotals[exp.who] = roundMoney((splitTotals[exp.who] || 0) + exp.amount);
     totalAllExpenses = roundMoney(totalAllExpenses + exp.amount);
+    if (splitMap.has(exp.who)) {
+      splitMap.get(exp.who).amount = roundMoney(splitMap.get(exp.who).amount + exp.amount);
+    } else if (splitMap.has('both')) {
+      splitMap.get('both').amount = roundMoney(splitMap.get('both').amount + exp.amount);
+    } else {
+      const first = splitMap.values().next().value;
+      if (first) first.amount = roundMoney(first.amount + exp.amount);
+    }
   }
+
+  const splitBreakdown = [...splitMap.values()];
+  const splitTotals = {
+    gf: splitMap.get('gf')?.amount ?? 0,
+    me: splitMap.get('me')?.amount ?? 0,
+    both: splitMap.get('both')?.amount ?? 0,
+  };
 
   // Weekly adaptive breakdown (Week 1..N)
   const weekCount = Math.ceil(totalDays / 7);
@@ -432,8 +517,11 @@ export function computeBudgetSnapshot(state, todayKey = toLocalDateKey()) {
     tomorrowLimit,
     strictDebt,
     gfMealFloor: settings.gfMealFloor,
+    protectedPersonName: protectedPerson.name,
     protectedGfFoodRemaining,
     trueExtraMoney,
+    people,
+    splitBreakdown,
     splitTotals,
     totalAllExpenses,
     weeks,
@@ -456,7 +544,7 @@ export function simulateWhatIf(state, amount, todayKey = toLocalDateKey()) {
     amount: num,
     note: 'What-if check',
     category: 'other',
-    who: 'both',
+    who: before.people.length >= 2 ? 'both' : before.people[0].id,
     fromVault: false,
     createdAt: Date.now(),
   });
