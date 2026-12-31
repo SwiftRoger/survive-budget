@@ -4,8 +4,10 @@ import {
   createDefaultState,
   formatMoney,
   formatShortDate,
+  getSharedLabel,
   normalizeState,
   parseQuickInput,
+  PERSON_PALETTE,
   roundMoney,
   simulateWhatIf,
   toLocalDateKey,
@@ -41,6 +43,7 @@ const els = {
   metricBills: document.getElementById('metric-bills'),
   metricVault: document.getElementById('metric-vault'),
   extraBanner: document.getElementById('extra-banner'),
+  floorPersonLabel: document.getElementById('floor-person-label'),
   gfFloorLeft: document.getElementById('gf-floor-left'),
   trueExtraVal: document.getElementById('true-extra-val'),
   shortfallBanner: document.getElementById('shortfall-banner'),
@@ -56,6 +59,7 @@ const els = {
   recapRolloverBtn: document.getElementById('recap-rollover-btn'),
 
   quickForm: document.getElementById('quick-form'),
+  whoPills: document.getElementById('who-pills'),
   quickInput: document.getElementById('quick-input'),
   whatifBtn: document.getElementById('whatif-btn'),
   addExpenseBtn: document.getElementById('add-expense-btn'),
@@ -79,12 +83,9 @@ const els = {
   openCycleBtn: document.getElementById('open-cycle-btn'),
 
   splitTotalBadge: document.getElementById('split-total-badge'),
-  barGf: document.getElementById('bar-gf'),
-  barMe: document.getElementById('bar-me'),
-  barBoth: document.getElementById('bar-both'),
-  splitGfVal: document.getElementById('split-gf-val'),
-  splitMeVal: document.getElementById('split-me-val'),
-  splitBothVal: document.getElementById('split-both-val'),
+  editPeopleBtn: document.getElementById('edit-people-btn'),
+  splitBar: document.getElementById('split-bar'),
+  splitLegend: document.getElementById('split-legend'),
 
   vaultCard: document.getElementById('vault-card'),
   vaultLandscapeSlot: document.getElementById('vault-landscape-slot'),
@@ -93,6 +94,7 @@ const els = {
   vaultReleaseBtn: document.getElementById('vault-release-btn'),
 
   settingsForm: document.getElementById('settings-form'),
+  protectedPersonSelect: document.getElementById('protected-person-select'),
   gfFloorInput: document.getElementById('gf-floor-input'),
   modeExplainText: document.getElementById('mode-explain-text'),
   skyMoodSelect: document.getElementById('sky-mood-select'),
@@ -118,6 +120,11 @@ const els = {
   editEntryCat: document.getElementById('edit-entry-cat'),
   editEntryDest: document.getElementById('edit-entry-dest'),
   editEntryDeleteBtn: document.getElementById('edit-entry-delete-btn'),
+
+  peopleDialog: document.getElementById('people-dialog'),
+  peopleEditorList: document.getElementById('people-editor-list'),
+  addPersonForm: document.getElementById('add-person-form'),
+  newPersonName: document.getElementById('new-person-name'),
 
   whatifDialog: document.getElementById('whatif-dialog'),
   whatifHeadline: document.getElementById('whatif-headline'),
@@ -308,6 +315,47 @@ function setTab(tabName, index = 0) {
   }
 }
 
+function getWhoOptions() {
+  const people = state.settings.people || [];
+  const opts = people.map((p) => ({ id: p.id, name: p.name }));
+  if (people.length >= 2) {
+    opts.push({ id: 'both', name: getSharedLabel(people.length) });
+  }
+  return opts;
+}
+
+function getWhoLabel(whoId) {
+  const people = state.settings.people || [];
+  const found = people.find((p) => p.id === whoId);
+  if (found) return found.name;
+  return getSharedLabel(people.length);
+}
+
+function renderWhoPills() {
+  const opts = getWhoOptions();
+  if (!opts.some((o) => o.id === selectedWho)) {
+    selectedWho = opts[0]?.id || 'both';
+  }
+  const buttons = opts.map((opt) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pill who-pill';
+    btn.dataset.who = opt.id;
+    btn.setAttribute('aria-pressed', String(opt.id === selectedWho));
+    btn.textContent = opt.name;
+    btn.addEventListener('click', () => {
+      haptic(6);
+      selectedWho = opt.id;
+      manualWhoChosen = true;
+      state.settings.defaultWho = selectedWho;
+      saveState();
+      syncQuickPills();
+    });
+    return btn;
+  });
+  els.whoPills.replaceChildren(...buttons);
+}
+
 function syncQuickPills() {
   for (const btn of document.querySelectorAll('.who-pill')) {
     btn.setAttribute('aria-pressed', String(btn.dataset.who === selectedWho));
@@ -359,6 +407,7 @@ function render() {
 
   if (snap.gfMealFloor > 0) {
     els.extraBanner.hidden = false;
+    els.floorPersonLabel.textContent = snap.protectedPersonName;
     els.gfFloorLeft.textContent = formatMoney(snap.protectedGfFoodRemaining, c);
     els.trueExtraVal.textContent = formatMoney(snap.trueExtraMoney, c);
   } else {
@@ -387,7 +436,8 @@ function render() {
     els.recapSpent.textContent = formatMoney(snap.totalAllExpenses, c);
     els.recapLeftover.textContent = formatMoney(Math.max(0, snap.cashInHand), c);
     els.recapVault.textContent = formatMoney(snap.vaultBalance, c);
-    els.recapSplitLine.textContent = `GF ${formatMoney(snap.splitTotals.gf, c)} · Me ${formatMoney(snap.splitTotals.me, c)} · Both ${formatMoney(snap.splitTotals.both, c)} · Paid bills ${formatMoney(snap.paidBillsTotal, c)}`;
+    const splitSummary = snap.splitBreakdown.map((s) => `${s.name} ${formatMoney(s.amount, c)}`).join(' · ');
+    els.recapSplitLine.textContent = `${splitSummary} · Paid bills ${formatMoney(snap.paidBillsTotal, c)}`;
   } else {
     els.paydayRecapCard.hidden = true;
   }
@@ -400,6 +450,7 @@ function render() {
     els.useVaultCheck.checked = false;
   }
 
+  renderWhoPills();
   syncQuickPills();
   renderLogs(snap, todayKey, c);
   renderWeeks(snap, c);
@@ -448,7 +499,14 @@ function openEditEntryDialog(item, kind) {
   if (kind === 'expense') {
     els.editExpenseFields.hidden = false;
     els.editIncomeFields.hidden = true;
-    els.editEntryWho.value = item.who;
+    const opts = getWhoOptions().map((o) => {
+      const optEl = document.createElement('option');
+      optEl.value = o.id;
+      optEl.textContent = o.name;
+      return optEl;
+    });
+    els.editEntryWho.replaceChildren(...opts);
+    els.editEntryWho.value = getWhoOptions().some((o) => o.id === item.who) ? item.who : (getWhoOptions()[0]?.id || 'both');
     els.editEntryCat.value = item.category;
   } else {
     els.editExpenseFields.hidden = true;
@@ -494,7 +552,7 @@ function createEntryRow(item, kind, currency) {
   } else if (kind === 'sweep') {
     meta.textContent = `${formatShortDate(item.date)} · Daily savings → Vault`;
   } else {
-    const whoLabel = item.who === 'gf' ? 'GF' : item.who === 'me' ? 'Me' : 'Both';
+    const whoLabel = getWhoLabel(item.who);
     const vaultTag = item.fromVault ? ' · Paid from Vault' : '';
     meta.textContent = `${formatShortDate(item.date)} · ${item.category} · ${whoLabel}${vaultTag}`;
   }
@@ -654,14 +712,43 @@ function renderSplitAndVault(snap, c) {
   const total = snap.totalAllExpenses;
   els.splitTotalBadge.textContent = `${formatMoney(total, c)} total`;
 
-  const pct = (val) => (total > 0 ? `${((val / total) * 100).toFixed(1)}%` : '0%');
-  els.barGf.style.width = pct(snap.splitTotals.gf);
-  els.barMe.style.width = pct(snap.splitTotals.me);
-  els.barBoth.style.width = pct(snap.splitTotals.both);
+  const segs = snap.splitBreakdown.map((item) => {
+    const seg = document.createElement('div');
+    seg.className = 'split-seg';
+    seg.style.backgroundColor = item.color;
+    seg.style.width = total > 0 ? `${((item.amount / total) * 100).toFixed(1)}%` : '0%';
+    return seg;
+  });
+  els.splitBar.replaceChildren(...segs);
 
-  els.splitGfVal.textContent = formatMoney(snap.splitTotals.gf, c);
-  els.splitMeVal.textContent = formatMoney(snap.splitTotals.me, c);
-  els.splitBothVal.textContent = formatMoney(snap.splitTotals.both, c);
+  const legendItems = snap.splitBreakdown.map((item) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'legend-item';
+
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    dot.style.backgroundColor = item.color;
+
+    const name = document.createElement('span');
+    name.className = 'legend-name';
+    name.textContent = item.name;
+
+    const val = document.createElement('strong');
+    val.textContent = formatMoney(item.amount, c);
+
+    wrap.append(dot, name, val);
+    return wrap;
+  });
+  els.splitLegend.replaceChildren(...legendItems);
+
+  const personOptions = snap.people.map((p) => {
+    const opt = document.createElement('option');
+    opt.value = p.id;
+    opt.textContent = p.name;
+    return opt;
+  });
+  els.protectedPersonSelect.replaceChildren(...personOptions);
+  els.protectedPersonSelect.value = state.settings.protectedPersonId;
 
   els.vaultBigVal.textContent = formatMoney(snap.vaultBalance, c);
   els.vaultReleaseBtn.disabled = snap.vaultBalance <= 0;
@@ -671,6 +758,64 @@ function renderSplitAndVault(snap, c) {
   els.modeExplainText.textContent = snap.overspendMode === 'smooth'
     ? 'Smooth mode: Overspending spreads gently across all remaining days until payday.'
     : 'Strict mode: Overspending comes out of tomorrow first so later days stay protected.';
+}
+
+function renderPeopleEditor() {
+  const people = state.settings.people || [];
+  const rows = people.map((person) => {
+    const li = document.createElement('li');
+    li.className = 'people-editor-row';
+
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    dot.style.backgroundColor = person.color;
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.maxLength = 18;
+    input.value = person.name;
+    input.setAttribute('aria-label', `Name for ${person.name}`);
+    input.addEventListener('change', () => {
+      const nextName = input.value.trim();
+      if (!nextName) {
+        input.value = person.name;
+        return;
+      }
+      person.name = nextName;
+      saveState();
+      render();
+    });
+
+    li.append(dot, input);
+
+    if (people.length > 1) {
+      const remBtn = document.createElement('button');
+      remBtn.type = 'button';
+      remBtn.className = 'btn-icon';
+      remBtn.setAttribute('aria-label', `Remove ${person.name}`);
+      remBtn.appendChild(iconTrash());
+      remBtn.addEventListener('click', () => {
+        if (state.settings.people.length <= 1) return;
+        state.settings.people = state.settings.people.filter((p) => p.id !== person.id);
+        if (state.settings.protectedPersonId === person.id) {
+          state.settings.protectedPersonId = state.settings.people[0].id;
+        }
+        if (state.settings.defaultWho === person.id) {
+          state.settings.defaultWho = state.settings.people[0].id;
+          selectedWho = state.settings.defaultWho;
+        }
+        saveState();
+        renderPeopleEditor();
+        render();
+      });
+      li.appendChild(remBtn);
+    }
+
+    return li;
+  });
+
+  els.peopleEditorList.replaceChildren(...rows);
+  els.newPersonName.disabled = people.length >= 6;
 }
 
 function openBillDialog(bill = null) {
@@ -797,34 +942,10 @@ els.modeStrictBtn.addEventListener('click', () => {
   render();
 });
 
-// Who & Category Pills (with 180ms soft spring bounce)
-for (const btn of document.querySelectorAll('.who-pill')) {
-  btn.addEventListener('click', () => {
-    haptic(6);
-    selectedWho = btn.dataset.who;
-    manualWhoChosen = true;
-    state.settings.defaultWho = selectedWho;
-    saveState();
-    syncQuickPills();
-  });
-}
-
-for (const btn of document.querySelectorAll('.cat-pill')) {
-  btn.addEventListener('click', () => {
-    haptic(8);
-    selectedCat = btn.dataset.cat;
-    manualCatChosen = true;
-    btn.classList.remove('is-bouncing');
-    void btn.offsetWidth;
-    btn.classList.add('is-bouncing');
-    render();
-  });
-}
-
 // Live Quick Note Parsing
 els.quickInput.addEventListener('input', () => {
   els.formError.hidden = true;
-  const parsed = parseQuickInput(els.quickInput.value);
+  const parsed = parseQuickInput(els.quickInput.value, state.settings.people);
 
   if (els.addBtnLabel) {
     els.addBtnLabel.textContent = parsed?.type === 'income' ? '+ Add income' : '+ Add expense';
@@ -851,7 +972,7 @@ els.quickForm.addEventListener('submit', (e) => {
   e.preventDefault();
   els.formError.hidden = true;
 
-  const parsed = parseQuickInput(els.quickInput.value);
+  const parsed = parseQuickInput(els.quickInput.value, state.settings.people);
   if (!parsed) {
     els.formError.hidden = false;
     els.formError.textContent = 'Include an amount, e.g. "1.5 meal" or "+10 secret".';
@@ -870,7 +991,7 @@ els.quickForm.addEventListener('submit', (e) => {
 // What if? Bottom Sheet
 els.whatifBtn.addEventListener('click', () => {
   els.formError.hidden = true;
-  const parsed = parseQuickInput(els.quickInput.value);
+  const parsed = parseQuickInput(els.quickInput.value, state.settings.people);
   if (!parsed || parsed.type !== 'expense') {
     els.formError.hidden = false;
     els.formError.textContent = 'Type an amount first (like "12 eat out") then tap What if?.';
@@ -894,7 +1015,7 @@ els.whatifBtn.addEventListener('click', () => {
 
   if (sim.before.gfMealFloor > 0 && sim.after.trueExtraMoney <= 0 && sim.before.trueExtraMoney > 0) {
     els.whatifWarning.hidden = false;
-    els.whatifWarning.textContent = 'Warning: This eats into your protected GF daily meal floor.';
+    els.whatifWarning.textContent = `Warning: This eats into your protected ${sim.before.protectedPersonName} daily meal floor.`;
   } else if (sim.after.shortfall > 0) {
     els.whatifWarning.hidden = false;
     els.whatifWarning.textContent = `Warning: Leaves you ${formatMoney(sim.after.shortfall, c)} short for unpaid bills.`;
@@ -1159,12 +1280,50 @@ els.cycleForm.addEventListener('submit', async (e) => {
   render();
 });
 
+// Category Pills (with 180ms soft spring bounce)
+for (const btn of document.querySelectorAll('.cat-pill')) {
+  btn.addEventListener('click', () => {
+    haptic(8);
+    selectedCat = btn.dataset.cat;
+    manualCatChosen = true;
+    btn.classList.remove('is-bouncing');
+    void btn.offsetWidth;
+    btn.classList.add('is-bouncing');
+    render();
+  });
+}
+
+// People & Custom Names Modal
+els.editPeopleBtn.addEventListener('click', () => {
+  renderPeopleEditor();
+  els.peopleDialog.showModal();
+});
+
+els.addPersonForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = els.newPersonName.value.trim();
+  if (!name || state.settings.people.length >= 6) return;
+
+  const color = PERSON_PALETTE[state.settings.people.length % PERSON_PALETTE.length];
+  state.settings.people.push({
+    id: uid('p'),
+    name: name.slice(0, 18),
+    color,
+  });
+  els.newPersonName.value = '';
+  saveState();
+  haptic(8);
+  renderPeopleEditor();
+  render();
+});
+
 // Settings
 els.settingsForm.addEventListener('submit', (e) => {
   e.preventDefault();
   const floor = parsePositiveAmount(els.gfFloorInput.value);
   if (floor === null) return;
   state.settings.gfMealFloor = floor;
+  state.settings.protectedPersonId = els.protectedPersonSelect.value || state.settings.people[0].id;
   saveState();
   haptic(8);
   render();
