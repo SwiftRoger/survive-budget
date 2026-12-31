@@ -34,7 +34,7 @@ jobs:
           cp index.html styles.css app.js engine.js landscape.js icons.js manifest.webmanifest icon-192.png icon-512.png www/
 
           npm init -y
-          npm install @capacitor/core @capacitor/cli @capacitor/ios
+          npm install @capacitor/core@8.7.2 @capacitor/cli@8.7.2 @capacitor/ios@8.7.2
           npx cap init "Survive" "com.swiftroger.survive" --web-dir www
           npx cap add ios
 
