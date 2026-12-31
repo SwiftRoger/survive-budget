@@ -100,6 +100,7 @@ const els = {
   finishCycleBtn: document.getElementById('finish-cycle-btn'),
   exportBtn: document.getElementById('export-btn'),
   importFile: document.getElementById('import-file'),
+  offlineStatusText: document.getElementById('offline-status-text'),
 
   undoToast: document.getElementById('undo-toast'),
   undoToastText: document.getElementById('undo-toast-text'),
@@ -1232,9 +1233,31 @@ if (!('closedBy' in HTMLDialogElement.prototype)) {
   }
 }
 
-// Service Worker for offline iPhone PWA (register immediately)
+// Service Worker for offline iPhone PWA (register immediately + live status indicator)
+function updateOfflineIndicator(reg) {
+  if (!els.offlineStatusText) return;
+  if (navigator.serviceWorker?.controller || reg?.active?.state === 'activated') {
+    els.offlineStatusText.textContent = 'Offline status: Ready for Airplane Mode ✓';
+  } else {
+    els.offlineStatusText.textContent = 'Offline status: Caching files... stay online a moment';
+  }
+}
+
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  navigator.serviceWorker.register('./sw.js').then((reg) => {
+    updateOfflineIndicator(reg);
+    const worker = reg.installing || reg.waiting;
+    if (worker) {
+      worker.addEventListener('statechange', () => updateOfflineIndicator(reg));
+    }
+    navigator.serviceWorker.ready.then((readyReg) => updateOfflineIndicator(readyReg));
+  }).catch(() => {
+    if (els.offlineStatusText) {
+      els.offlineStatusText.textContent = 'Offline status: Requires HTTPS or native IPA';
+    }
+  });
+} else if (els.offlineStatusText) {
+  els.offlineStatusText.textContent = 'Offline status: Browser offline cache unavailable';
 }
 
 render();
