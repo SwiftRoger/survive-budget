@@ -100,7 +100,7 @@
                 <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <path d="M4 3v7a3 3 0 0 0 6 0V3M7 3v18M17 3c1.7 0 3 1.8 3 4v4h-3V3ZM17 11v10"/>
                 </svg>
-                GF meals floor protected <strong id="gf-floor-left">$0.00</strong>
+                <span id="floor-person-label">GF</span> meals floor protected <strong id="gf-floor-left">$0.00</strong>
               </span>
               <span class="extra-divider" aria-hidden="true"></span>
               <span class="extra-item">
@@ -127,11 +127,7 @@
         <form id="quick-form" class="card quick-form" novalidate>
           <h2 class="card-title">Quick entry</h2>
 
-          <div class="pill-group" role="group" aria-label="Who is this for">
-            <button type="button" class="pill who-pill" data-who="gf" aria-pressed="true">GF</button>
-            <button type="button" class="pill who-pill" data-who="me" aria-pressed="false">Me</button>
-            <button type="button" class="pill who-pill" data-who="both" aria-pressed="false">Both</button>
-          </div>
+          <div id="who-pills" class="pill-group" role="group" aria-label="Who is this for"></div>
 
           <div class="input-with-icon">
             <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -256,30 +252,13 @@
         <section class="card" aria-labelledby="split-heading">
           <div class="section-head">
             <h2 id="split-heading">Spending Split</h2>
-            <span id="split-total-badge" class="muted-small">$0.00 total</span>
-          </div>
-          <div class="split-bar" aria-hidden="true">
-            <div id="bar-gf" class="split-seg seg-gf"></div>
-            <div id="bar-me" class="split-seg seg-me"></div>
-            <div id="bar-both" class="split-seg seg-both"></div>
-          </div>
-          <div class="split-legend">
-            <div class="legend-item">
-              <span class="dot seg-gf"></span>
-              <span class="legend-name">GF</span>
-              <strong id="split-gf-val">$0.00</strong>
-            </div>
-            <div class="legend-item">
-              <span class="dot seg-me"></span>
-              <span class="legend-name">Me</span>
-              <strong id="split-me-val">$0.00</strong>
-            </div>
-            <div class="legend-item">
-              <span class="dot seg-both"></span>
-              <span class="legend-name">Both</span>
-              <strong id="split-both-val">$0.00</strong>
+            <div class="split-head-right">
+              <span id="split-total-badge" class="muted-small">$0.00 total</span>
+              <button type="button" id="edit-people-btn" class="btn-outline-pill">Edit People</button>
             </div>
           </div>
+          <div id="split-bar" class="split-bar" aria-hidden="true"></div>
+          <div id="split-legend" class="split-legend"></div>
         </section>
 
         <section id="vault-card" class="vault-hero-card landscape-host" data-mood="on-track" aria-labelledby="vault-heading">
@@ -302,17 +281,18 @@
 
           <form id="settings-form" class="settings-form">
             <div class="field">
-              <label for="gf-floor-input" class="floor-label">
+              <label for="protected-person-select" class="floor-label">
                 <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <path d="M4 3v7a3 3 0 0 0 6 0V3M7 3v18M17 3c1.7 0 3 1.8 3 4v4h-3V3ZM17 11v10"/>
                 </svg>
-                <span>GF meal reserve per day</span>
+                <span>Protected daily meal reserve</span>
               </label>
-              <div class="inline-field">
-                <input id="gf-floor-input" type="text" inputmode="decimal" value="$3.00">
+              <div class="floor-controls">
+                <select id="protected-person-select" aria-label="Person for daily meal reserve"></select>
+                <input id="gf-floor-input" type="text" inputmode="decimal" value="$3.00" aria-label="Daily meal reserve amount">
                 <button type="submit" class="btn-mint-soft btn-compact">Save</button>
               </div>
-              <span class="hint-tight">Reserves breakfast & dinner money before showing "True extra". Set 0 to turn off.</span>
+              <span class="hint-tight">Reserves daily breakfast & dinner money before showing "True extra". Set 0 to turn off.</span>
             </div>
           </form>
 
@@ -388,6 +368,25 @@
     <span id="undo-toast-text">Entry removed</span>
     <button type="button" id="undo-toast-btn" class="undo-btn">Undo</button>
   </div>
+
+  <!-- MODAL: PEOPLE & CUSTOM NAMES -->
+  <dialog id="people-dialog" closedby="any" aria-labelledby="people-dialog-title">
+    <div class="dialog-form">
+      <div class="dialog-head">
+        <h1 id="people-dialog-title">People & Custom Names</h1>
+        <button type="button" class="btn-close" data-close-dialog="people-dialog" aria-label="Close">×</button>
+      </div>
+      <p class="hint-tight">Rename anyone or add up to 6 people. Everything stays offline on this phone.</p>
+      <ul id="people-editor-list" class="people-editor-list"></ul>
+      <form id="add-person-form" class="inline-field">
+        <input id="new-person-name" type="text" maxlength="18" placeholder="Add person (e.g. Alex, Mom)">
+        <button type="submit" class="btn-primary btn-compact">+ Add</button>
+      </form>
+      <div class="dialog-actions">
+        <button type="button" class="btn-secondary" data-close-dialog="people-dialog">Done</button>
+      </div>
+    </div>
+  </dialog>
 
   <!-- MODAL: EDIT ENTRY -->
   <dialog id="edit-entry-dialog" closedby="any" aria-labelledby="edit-entry-title">
