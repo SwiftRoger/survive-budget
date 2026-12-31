@@ -990,10 +990,39 @@
     background-color: var(--both-color);
   }
 
+  .split-head-right {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
   .split-legend {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 0.5rem;
+    grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+    gap: 0.6rem;
+  }
+
+  .floor-controls {
+    display: grid;
+    grid-template-columns: 1fr 0.85fr auto;
+    gap: 0.45rem;
+  }
+
+  .people-editor-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+
+  .people-editor-row {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .people-editor-row input {
+    flex: 1;
+    min-width: 0;
   }
 
   .legend-item {
