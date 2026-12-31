@@ -1,4 +1,4 @@
-const CACHE_NAME = 'survive-budget-v4';
+const CACHE_NAME = 'survive-budget-v5';
 const ASSETS = [
   './',
   './index.html',
