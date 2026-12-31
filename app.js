@@ -1232,11 +1232,9 @@ if (!('closedBy' in HTMLDialogElement.prototype)) {
   }
 }
 
-// Service Worker for offline iPhone PWA
+// Service Worker for offline iPhone PWA (register immediately)
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
-  });
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 
 render();
